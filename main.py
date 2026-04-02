@@ -18,8 +18,15 @@ token = environ["TEST_TOKEN"]
 TEST_GUILD = discord.Object(environ["TEST_SERVER"])
 
 
+class DatabaseBot(commands.Bot):
+    @asynccontextmanager
+    async def get_session(self):
+        async with db_handler.AsyncSessionLocal() as session:
+            yield session
+
+
 # -----------------------MAIN CLASS-----------------------
-class FredBot(commands.Bot):
+class FredBot(DatabaseBot):
     def __init__(self, command_prefix: str) -> None:
         # Set up intents and initialize the bot.
         intents = discord.Intents.default()
@@ -31,11 +38,6 @@ class FredBot(commands.Bot):
             description="DnD Discord Bot",
             activity=discord.Game(name="Here to help you roll absolute garbage"),
         )
-
-    @asynccontextmanager
-    async def get_session(self):
-        async with db_handler.AsyncSessionLocal() as session:
-            yield session
 
     async def on_ready(self) -> None:
         assert self.user

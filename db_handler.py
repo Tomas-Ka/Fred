@@ -66,6 +66,8 @@ class Sticky(Base):
 
     channel_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     message_id: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 @dataclass
