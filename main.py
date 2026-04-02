@@ -1,12 +1,16 @@
 # -*- coding: UTF-8 -*-
 import traceback
+from contextlib import asynccontextmanager
 from os import environ
+from typing import override
 
 import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
-load_dotenv()
+import db_handler
+
+_ = load_dotenv()
 token = environ["TEST_TOKEN"]
 
 # -----------------------STATIC VARS----------------------
@@ -28,12 +32,18 @@ class FredBot(commands.Bot):
             activity=discord.Game(name="Here to help you roll absolute garbage"),
         )
 
+    @asynccontextmanager
+    async def get_session(self):
+        async with db_handler.AsyncSessionLocal() as session:
+            yield session
+
     async def on_ready(self) -> None:
         assert self.user
         # login, probably want to log more info here
         print(f"Logged in as {self.user} (ID: {self.user.id})")
         print("------")
 
+    @override
     async def setup_hook(self) -> None:
         # Do any data processing to get data into memory here:
 
@@ -41,10 +51,10 @@ class FredBot(commands.Bot):
         print("loading cogs:")
         extensions = [
             "cogs.dice_roller",
-            "cogs.quest_handler",
+            # "cogs.quest_handler",
             "cogs.sticky_handler",
-            "cogs.archive_handler",
-            "cogs.whale_handler",
+            # "cogs.archive_handler",
+            # "cogs.whale_handler",
             # "cogs.receipts_handler",
         ]
 
