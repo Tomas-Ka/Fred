@@ -58,6 +58,7 @@ class FredBot(DatabaseBot):
             # "cogs.archive_handler",
             # "cogs.whale_handler",
             # "cogs.receipts_handler",
+            "cogs.player_handler",
         ]
 
         for extension in extensions:
@@ -69,9 +70,9 @@ class FredBot(DatabaseBot):
                 traceback.print_exc()
 
         # Sync app commands with Discord:
-        # await self.tree.sync()
+        # _ = await self.tree.sync()
         # self.tree.copy_global_to(guild=TEST_GUILD)
-        # await self.tree.sync(guild=TEST_GUILD)
+        # _ = await self.tree.sync(guild=TEST_GUILD)
 
 
 # ------------------------MAIN CODE-----------------------
