@@ -20,6 +20,11 @@ class EditQuestAmountModal(ui.Modal):
         text="",
         component=ui.TextInput(style=discord.TextStyle.short),
     )
+    ephermeral_box: ui.Label[ui.Modal] = ui.Label(
+        text="Ephemeral",
+        component=ui.Checkbox(),
+        description="Whether or not the confirmation message should be visible to only you",
+    )
 
     def __init__(
         self,
@@ -42,6 +47,7 @@ class EditQuestAmountModal(ui.Modal):
     @override
     async def on_submit(self, interaction: discord.Interaction) -> None:
         assert isinstance(self.quest_played_input.component, ui.TextInput)
+        assert isinstance(self.ephermeral_box.component, ui.Checkbox)
         try:
             self.player_data.quests_completed = int(self.quest_played_input.component.value)
         except ValueError:
@@ -54,7 +60,8 @@ class EditQuestAmountModal(ui.Modal):
             async with session.begin():
                 _ = await session.merge(self.player_data)
         _ = await interaction.response.send_message(
-            f"Successfully set played quest count to {self.player_data.quests_completed} for {self.user.display_name}"
+            f"Successfully set played quest count to {self.player_data.quests_completed} for {self.user.display_name}",
+            ephemeral=self.ephermeral_box.component.value,
         )
 
     @override
@@ -65,7 +72,8 @@ class EditQuestAmountModal(ui.Modal):
         traceback.print_exception(type(error), error, error.__traceback__)
 
 
-class PlayerHandler(commands.Cog, group_name="player"):
+@app_commands.guild_only()
+class PlayerHandler(commands.GroupCog, group_name="player"):
     def __init__(self, bot: DatabaseBot) -> None:
         self.bot: DatabaseBot = bot
 
@@ -131,6 +139,21 @@ class PlayerHandler(commands.Cog, group_name="player"):
                 guild_id=interaction.guild_id, player_id=user.id, quests_completed=0
             )
         _ = await interaction.response.send_modal(EditQuestAmountModal(self.bot, user, player_data))
+
+    quest_count_group: app_commands.Group = app_commands.Group(
+        name="quest_count", description="Handle quest count for players."
+    )
+
+    @quest_count_group.command(description="Get the amount of quests a certain player has played.")
+    async def get(self, interaction: discord.Interaction, user: discord.Member) -> None:
+        await self.get_quests_played(interaction, user)
+
+    @quest_count_group.command(description="Edit the amount of quests a certain player has played.")
+    @app_commands.default_permissions(
+        manage_events=True, manage_messages=True, create_public_threads=True
+    )
+    async def edit(self, interaction: discord.Interaction, user: discord.Member) -> None:
+        await self.edit_quests_played(interaction, user)
 
 
 async def setup(bot: DatabaseBot) -> None:
