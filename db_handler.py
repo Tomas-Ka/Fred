@@ -1,4 +1,5 @@
 import asyncio
+import json
 from dataclasses import dataclass
 
 from sqlalchemy import Integer, LargeBinary, PrimaryKeyConstraint, Text
@@ -43,7 +44,7 @@ class Quest(Base):
     thread_id: Mapped[int] = mapped_column(Integer, nullable=False)
     quest_role_id: Mapped[int] = mapped_column(Integer, nullable=False)
     pin_message_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    players: Mapped[str | None] = mapped_column(LargeBinary)
+    players_string: Mapped[str | None] = mapped_column(LargeBinary)
 
     def get(self) -> QuestInfo:
         return QuestInfo(
@@ -56,8 +57,14 @@ class Quest(Base):
             self.thread_id,
             self.quest_role_id,
             self.pin_message_id,
-            self.players or "",
+            self.players_string or "",
         )
+
+    def get_player_list(self) -> list[int]:
+        return json.loads(self.players_string) if self.players_string else []
+
+    def set_player_list(self, player_list: list[int]) -> None:
+        self.players_string = json.dumps(player_list)
 
 
 @dataclass

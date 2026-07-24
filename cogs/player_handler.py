@@ -8,8 +8,11 @@ from typing import override
 
 import discord
 import discord.ui as ui
-from discord import app_commands
+from discord import TextChannel, Thread, app_commands
 from discord.ext import commands
+from discord.member import Member
+from discord.threads import ThreadMember
+from sqlalchemy import select
 
 import db_handler as db
 from main import DatabaseBot
@@ -42,7 +45,9 @@ class EditQuestAmountModal(ui.Modal):
         self.quest_played_input.description = (
             f"Sets how many quests {user.display_name} has completed."
         )
-        self.quest_played_input.component.default = str(player_data.quests_completed)
+        self.quest_played_input.component.default = (
+            str(player_data.quests_completed) if player_data.quests_completed else "0"
+        )
 
     @override
     async def on_submit(self, interaction: discord.Interaction) -> None:
@@ -154,6 +159,156 @@ class PlayerHandler(commands.GroupCog, group_name="player"):
     )
     async def edit(self, interaction: discord.Interaction, user: discord.Member) -> None:
         await self.edit_quests_played(interaction, user)
+
+    @app_commands.guild_only()
+    @app_commands.default_permissions(
+        manage_events=True, manage_messages=True, create_public_threads=True
+    )
+    @quest_count_group.command(
+        description="Get amount of quests played for all users in the channel"
+    )
+    async def get_for_all(self, interaction: discord.Interaction) -> None:
+        """Command to get how many quests players in a channel have played (/quest_count get_for_all).
+        Should be locked to DM role.
+
+        Args:
+            interaction (discord.Interaction): The discord interaction obj that is passed automatically.
+        """
+        if not isinstance(
+            interaction.channel,
+            (TextChannel, Thread),
+        ):
+            _ = await interaction.response.send_message(
+                "Error, this is not a text channel or thread. Please try again in a different channel",
+                ephemeral=True,
+            )
+            return
+        interaction.channel
+        embed = await get_all_quests_played(self.bot, interaction.channel)
+        _ = await interaction.response.send_message(embed=embed)
+
+
+async def get_all_quests_played(
+    bot: DatabaseBot,
+    channel: TextChannel | Thread,
+    quest: db.Quest | None = None,
+    increment: bool = False,
+) -> discord.Embed:
+    """Returns an Embed containing all players in a channel, along with how
+    many quests they've played.
+    May cause fred to hit a rate limit if used too much, handle with care.
+
+    Args:
+        bot (FredBot): a link to the bot so we can get the database session.
+        channel (TextChannel or Thread): The channel to check for players in.
+        quest (Quest, optional): Database object containing info about the quest.
+        increment (bool, optional): whether or not to increment the players quest
+                                    count in the database. Defaults to False.
+
+    Returns:
+        discord.Embed: An embed with all players in a channel along with how
+                       many quests they've played.
+    """
+    player_role: discord.Role | None = discord.utils.get(channel.guild.roles, name="Player")
+    if not player_role:
+        return discord.Embed(
+            title="Error getting Quest Played:",
+            description="Error, could not find role named Player",
+            color=discord.Color.from_str("#ff0000"),
+        )
+    namestring = ""
+
+    # If we are passed a quest_info object we already have a list of players
+    # we can grab, and thus make less api calls.
+    if quest:
+        members_in_channel: list[Member] = []
+        player_list: list[int] = quest.get_player_list()
+
+        # Check so that we don't have over 20 players in the quest, which would
+        # warrant pure fear for other reasons, but eh, it's fiiine.
+        if len(player_list) > 20:
+            return discord.Embed(
+                title="Error getting Quests Played:",
+                description="Too many players in channel (more than 20)",
+                color=discord.Color.from_str("#ffffff"),
+            )
+        for player_id in player_list:
+            member = channel.guild.get_member(player_id)
+            if member:
+                members_in_channel.append(member)
+
+    else:
+        if isinstance(channel, Thread):
+            # We are in a thread
+            thread_members: list[ThreadMember] = await channel.fetch_members()
+            non_cached_members: list[ThreadMember] = []
+            members_in_channel = []
+
+            for thread_member in thread_members:
+                member = channel.guild.get_member(thread_member.id)
+                if member:
+                    members_in_channel.append(member)
+                else:
+                    non_cached_members.append(thread_member)
+
+            # NOTE: debug print to keep track of how many fetches we are doing.
+            print(f"Get all quests will have to fetch {len(non_cached_members)} members")
+
+            if len(non_cached_members) <= 20:
+                for non_cached_member in non_cached_members:
+                    # Fetch_members is an api call to discord, which isn't great, but I
+                    # couldn't find a better solution, and this *shouldn't* be too bad...
+                    # Hopefully...
+
+                    # Since this command is most often run in quest
+                    # threads, this is why it's important that it fetches
+                    # non-cached members in threads.
+                    members_in_channel.append(
+                        await channel.guild.fetch_member(non_cached_member.id)
+                    )
+            else:
+                return discord.Embed(
+                    title="Error getting Quests Played:",
+                    description="There were too many unfetched members, please contact an admin for help",
+                    color=discord.Color.from_str("#ff0000"),
+                )
+        else:
+            # We are in a regular channel
+            members_in_channel = channel.members
+
+    if len(members_in_channel) > 20:
+        return discord.Embed(
+            title="Error getting Quests Played:",
+            description="Too many players in channel (more than 20)",
+            color=discord.Color.from_str("#ffffff"),
+        )
+    async with bot.get_session() as session:
+        async with session.begin():
+            player_data = (
+                await session.scalars(
+                    select(db.Player).where(db.Player.player_id.in_(members_in_channel))
+                )
+            ).all()
+            for player in player_data:
+                member = channel.guild.get_member(player.player_id)
+                if not member or player_role not in member.roles:
+                    continue
+                if increment:
+                    player.quests_completed = (
+                        player.quests_completed + 1 if player.quests_completed else 1
+                    )
+
+                namestring += f"{member.display_name}: {player.quests_completed}\n"
+
+    if quest is None:
+        embed_colour = "#ffffff"
+    else:
+        embed_colour = quest.embed_colour
+    return discord.Embed(
+        title="Quests Played:",
+        description=namestring,
+        color=discord.Color.from_str(embed_colour),
+    )
 
 
 async def setup(bot: DatabaseBot) -> None:
