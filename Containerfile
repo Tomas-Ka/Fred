@@ -1,42 +1,70 @@
-FROM python:3.13-alpine3.23
+# syntax=docker/dockerfile:1
 
+# --------------------- Build stage ---------------------
+FROM ghcr.io/astral-sh/uv:0.12.19 AS uv
 
-#TODO: update uv to a later version (or redo the entire container to use uv only and not python as uv can handle installing python itself)
-RUN mkdir -p /app/cogs && mkdir /app/.venv && apk add --no-cache sqlite=~3.53 && apk add --no-cache uv=~0.10
+FROM python:3.13-slim AS builder
+
+COPY --from=uv /uv /uvx /bin/
+
+# Make Python available at the same path as distroless
+RUN ln -s /usr/local/bin/python3 /usr/bin/python
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/app/.venv \
+    UV_PYTHON=/usr/bin/python \
+    UV_NO_CACHE=1 \
+    UV_NO_DEV=1
 
 WORKDIR /app
 
-RUN addgroup -S appuser && adduser -S -G appuser appuser
-
-
-# Kubernetes (and by extension OKD) won't read python standardout if python's
-# buffer is allowed to do stuff. Here we turn it off
-ENV PYTHONUNBUFFERED=1
-
-# Disable development dependencies
-ENV UV_NO_DEV=1
-
-# Disable UV cache since it'll be re-build on startup anyway
-ENV UV_NO_CACHE=1
-
-# Compile everything to bytecode
-ENV UV_COMPILE_BYTECODE=1
-
-LABEL se.dsek.volumes.mountpoint="/app/db/"
-LABEL se.dsek.volumes.description="Mount folder with runtime database here."
-LABEL se.dsek.env.required="TOKEN"
-LABEL se.dsek.env.sqlite="DB_FILE"
-LABEL se.dsek.env.token.description="Discord bot token"
-LABEL se.dsek.env.sqlite.db_file.description="Database file search path (sane default is db/db.sqlite, if you change this also change mount path"
-
+# Install dependencies first for better layer caching
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-install-project --no-dev
 
+RUN uv sync --frozen --no-dev --no-install-project
+
+# Copy application
 COPY ./*.py ./
 COPY ./cogs/*.py ./cogs/
 
-RUN uv sync --locked --no-editable --no-dev && chmod -R g+r /app
+# Install the project itself and set the correct access flags
+RUN chmod -R u-w /app/ \
+    && chmod -R g=u /app/ \
+    && uv sync --frozen --no-dev
 
-USER appuser
-CMD [ "uv", "run", "/app/main.py"]
 
+# --------------------- Runtime stage ---------------------
+FROM gcr.io/distroless/python3-debian13:nonroot AS runtime
+
+LABEL org.opencontainers.image.title="Fred" \
+      org.opencontainers.image.description="Discord bot for rolling dice and dealing with scheduling" \
+      org.opencontainers.image.vendor="Tomas Kamsäter" \
+      org.opencontainers.image.source="https://github.com/Tomas-Ka/Fred" \
+      org.opencontainers.image.licenses="MPL-2.0" \
+      org.opencontainers.image.documentation="https://github.com/Tomas-Ka/Fred#readme"
+
+LABEL se.kamsater.volumes.mountpoint="/app/db/" \
+      se.kamsater.volumes.description="Mount folder with runtime database here."
+VOLUME ["/app/db"]
+
+LABEL se.kamsater.env.required="TOKEN" \
+      se.kamsater.env.sqlite="DB_FILE" \
+      se.kamsater.env.token.description="Discord bot token" \
+      se.kamsater.env.sqlite.db_file.description="Database file search path (sane default is db/db.sqlite, if you change this also change mount path"
+
+WORKDIR /app
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app
+
+COPY --from=builder --chown=nonroot:0 /app/*.py /app/
+COPY --from=builder --chown=nonroot:0 /app/cogs/*.py /app/cogs/
+COPY --from=builder --chown=nonroot:0 /app/.venv/ /app/.venv/
+COPY --from=busybox:uclibc bin/busybox /bin/busybox
+
+
+
+ENTRYPOINT ["/app/.venv/bin/python"]
+CMD ["main.py"]

@@ -2,15 +2,32 @@
 
 This project is managed by and can be run with uv. If you have uv installed on
 your system run with the following:
+
 ```sh
 uv run main.py
 ```
 
 to set up the database, run
+
 ```sh
 uv run db_handler.py
 ```
 
+---
+
+If you instead want to run the container it is available at quay.io/tomas-ka/fred
+
+```sh
+podman pull quay.io/tomas-ka/fred
+# set up database
+podman run quay.io/tomas-ka/fred db_handler.py
+```
+
+you can build the container yourself with
+
+```sh
+podman build -t fred -f Containerfile
+```
 
 ## Purpose
 
