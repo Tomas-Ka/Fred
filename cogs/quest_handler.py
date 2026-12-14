@@ -187,7 +187,10 @@ class BaseQuestModal(discord.ui.Modal):
 
         # Send the actual message with the quest info.
         # (Check that the player role exists before we ping it):
-        player_role = discord.utils.get(interaction.guild.roles, name="Player")
+        if interaction.guild_id == 1554148730943311903:
+            player_role = discord.utils.get(interaction.guild.roles, name="Active player")
+        else:
+            player_role = discord.utils.get(interaction.guild.roles, name="Player")
         if edit_quest:
             if player_role:
                 await self.message.edit(content=f"<@&{player_role.id}>", embed=embed)
