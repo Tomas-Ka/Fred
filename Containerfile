@@ -62,7 +62,6 @@ ENV PYTHONUNBUFFERED=1 \
 COPY --from=builder --chown=nonroot:0 /app/*.py /app/
 COPY --from=builder --chown=nonroot:0 /app/cogs/*.py /app/cogs/
 COPY --from=builder --chown=nonroot:0 /app/.venv/ /app/.venv/
-COPY --from=busybox:uclibc bin/busybox /bin/busybox
 
 
 
